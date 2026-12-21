@@ -14,17 +14,40 @@ const rating=w=>w.rating==null?'—':w.rating.toFixed(1);
 const by=w=>w.by??'—';
 const metrics=w=>`<div class="metrics"><div class="metric"><span>Rating /5</span><strong class="rating">${rating(w)}</strong></div><div class="metric"><span>Drink by</span><strong>${by(w)}</strong></div><div class="metric"><span>Est. price</span><strong>${price(w)}</strong></div></div>`;
 function toggle(id){favorites.has(id)?favorites.delete(id):favorites.add(id);save('wine-favorites',[...favorites]);render()}
-function render(){let q=$('search').value.toLocaleLowerCase().trim(),yr=new Date().getFullYear(),list=inventory.filter(w=>(color==='All'||color===w.color)&&(!onlyFavorites||favorites.has(w.id))&&(!$('soon').checked||(w.by!==null&&w.by<=yr+1))&&(!q||[w.name,w.region,w.type,w.vintage,w.color].join(' ').toLowerCase().includes(q)));
+function varietal(w){
+ const t=(w.type||'Type unknown').trim();
+ const k=t.toLowerCase();
+ const names={'bordeaux blend':'Bordeaux blends','tempranillo blend':'Tempranillo blends','zinfandel / petite sirah':'Zinfandel-led blends','zinfandel / merlot / cabernet':'Zinfandel-led blends','shiraz / cabernet / merlot':'Shiraz-led blends','garganega / chardonnay':'Garganega / Chardonnay blend','grenache / mourvèdre':'Grenache / Mourvèdre blend'};
+ return names[k]||t;
+}
+function varietalOrder(a,b){const order=['Red','White','Rosé'];return order.indexOf(a.color)-order.indexOf(b.color)||varietal(a).localeCompare(varietal(b));}
+function syncVarietals(){
+ const select=$('varietal');
+ if(!select)return 'All';
+ const current=select.value||'All', types=[...new Set(inventory.filter(w=>color==='All'||w.color===color).sort(varietalOrder).map(varietal))];
+ select.innerHTML='<option value="All">All varietals</option>'+types.map(t=>'<option value="'+esc(t)+'">'+esc(t)+' ('+inventory.filter(w=>(color==='All'||w.color===color)&&varietal(w)===t).length+')</option>').join('');
+ select.value=types.includes(current)?current:'All';
+ return select.value;
+}
+function render(){let chosen=syncVarietals(),q=$('search').value.toLocaleLowerCase().trim(),yr=new Date().getFullYear(),list=inventory.filter(w=>(chosen==='All'||varietal(w)===chosen)&&(color==='All'||color===w.color)&&(!onlyFavorites||favorites.has(w.id))&&(!$('soon').checked||(w.by!==null&&w.by<=yr+1))&&(!q||[w.name,w.region,w.type,w.vintage,w.color,varietal(w)].join(' ').toLowerCase().includes(q)));
 let s=$('sort').value;if(s==='rating')list.sort((a,b)=>(b.rating??-1)-(a.rating??-1)); if(s==='drink')list.sort((a,b)=>(a.by??9999)-(b.by??9999)); if(s==='price')list.sort((a,b)=>(a.price??Infinity)-(b.price??Infinity));if(s==='name')list.sort((a,b)=>a.name.localeCompare(b.name)); 
 $('total').textContent=inventory.length;document.querySelectorAll('[data-color]').forEach(b=>b.querySelector('span').textContent=b.dataset.color==='All'?inventory.length:inventory.filter(w=>w.color===b.dataset.color).length);$('count').textContent=list.length+' '+(list.length===1?'wine':'wines');$('heading').textContent=onlyFavorites?'Your favorites':color==='All'?'Your collection':color+' wines';$('empty').hidden=list.length>0;
-$('cards').innerHTML=list.map(w=>`<article class="wine-card"><div class="photo">${photo(w)}<span class="tag ${w.color==='White'?'white':w.color==='Rosé'?'rose':'red'}">${esc(w.color)}</span><button class="favorite" data-favorite="${w.id}" aria-pressed="${favorites.has(w.id)}" aria-label="${favorites.has(w.id)?'Remove from':'Add to'} favorites">${favorites.has(w.id)?'♥':'♡'}</button></div><div class="card-info"><p class="vintage">${esc(w.vintage==='vintage unconfirmed'?'Vintage not confirmed':w.vintage)} · ${esc(w.type)}</p><h3>${esc(w.name)}</h3><p class="region">${esc(w.region)}</p>${metrics(w)}${quantity(w)}<button class="detail-btn" data-detail="${w.id}">Bottle details</button></div></article>`).join('');
+const card=w=>`<article class="wine-card"><div class="photo">${photo(w)}<span class="tag ${w.color==='White'?'white':w.color==='Rosé'?'rose':'red'}">${esc(w.color)}</span><button class="favorite" data-favorite="${w.id}" aria-pressed="${favorites.has(w.id)}" aria-label="${favorites.has(w.id)?'Remove from':'Add to'} favorites">${favorites.has(w.id)?'♥':'♡'}</button></div><div class="card-info"><p class="vintage">${esc(w.vintage==='vintage unconfirmed'?'Vintage not confirmed':w.vintage)} · ${esc(w.type)}</p><h3>${esc(w.name)}</h3><p class="region">${esc(w.region)}</p>${metrics(w)}${quantity(w)}<button class="detail-btn" data-detail="${w.id}">Bottle details</button></div></article>`;
+ const grouped=$('group-varietal')?.checked??false;
+ $('cards').classList.toggle('grouped',grouped);
+ if(grouped){
+  const sections=new Map();
+  for(const w of [...list].sort(varietalOrder)){const key=w.color+'|'+varietal(w);if(!sections.has(key))sections.set(key,{label:varietal(w),color:w.color,wines:[]});sections.get(key).wines.push(w);}
+  $('cards').innerHTML=[...sections.values()].map(g=>`<section class="varietal-section"><div class="varietal-heading"><h3>${esc(g.label)}</h3><span>${esc(g.color)} · ${g.wines.length} ${g.wines.length===1?'wine':'wines'}</span></div><div class="cards">${g.wines.map(card).join('')}</div></section>`).join('');
+ }else $('cards').innerHTML=list.map(card).join('');
+
 }
 function openDetail(id){let w=inventory.find(x=>x.id===id);if(!w)return;
 $('detail-content').innerHTML=`<div class="detail-body">${photo(w)}<div><p class="vintage">${esc(w.color)} · ${esc(w.vintage)}</p><h2>${esc(w.name)}</h2><p class="region">${esc(w.region)} · ${esc(w.type)}</p>${metrics(w)}<h3>Drinking window</h3><p class="status">${esc(w.drink)}</p><h3>Critic ratings</h3><p>${esc(w.ratings)}</p><p>Retail reference: ${esc(w.priceLabel)}</p><h3>Tasting & food pairing</h3><p>${esc(w.notes)}</p><h3><label for="personal-note">My notes</label></h3><textarea id="personal-note" class="note-box" placeholder="Add a tasting note…">${esc(notes[w.id]??'')}</textarea><p class="vintage">Saved on this device only.</p><h3>Original references</h3>${w.links.map(([n,u])=>`<a href="${esc(u)}" target="_blank" rel="noreferrer">${esc(n)}</a>`).join('')}<div class="detail-action"><button class="primary" id="edit-wine">Edit wine</button><button class="danger" id="remove-wine">Remove wine</button></div></div></div>`;
 $('personal-note').addEventListener('input',e=>{notes[w.id]=e.target.value;save('wine-notes',notes)});$('edit-wine').addEventListener('click',()=>{$('detail').close();openEditor(w)});$('remove-wine').addEventListener('click',()=>{if(confirm('Remove '+w.name+' from your collection?')){if(commit(inventory.filter(x=>x.id!==w.id))) $('detail').close()}});$('detail').showModal();
 }
 $('cards').addEventListener('click',e=>{let f=e.target.closest('[data-favorite]'),d=e.target.closest('[data-detail]');let plus=e.target.closest('[data-plus]'),minus=e.target.closest('[data-minus]');if(f)toggle(Number(f.dataset.favorite));else if(d)openDetail(Number(d.dataset.detail));else if(plus)changeQty(Number(plus.dataset.plus),1);else if(minus)changeQty(Number(minus.dataset.minus),-1)});
-$('search').addEventListener('input',render);$('sort').addEventListener('change',render);$('soon').addEventListener('change',render);
+$('search').addEventListener('input',render);$('sort').addEventListener('change',render);$('soon').addEventListener('change',render);$('varietal')?.addEventListener('change',render);$('group-varietal')?.addEventListener('change',render);
 document.querySelectorAll('[data-color]').forEach(b=>b.addEventListener('click',()=>{color=b.dataset.color;document.querySelectorAll('[data-color]').forEach(x=>{x.classList.toggle('active',x===b);x.setAttribute('aria-pressed',String(x===b))});render()}));
 $('saved').addEventListener('click',()=>{onlyFavorites=!onlyFavorites;$('saved').setAttribute('aria-pressed',String(onlyFavorites));$('saved').textContent=onlyFavorites?'♥ Favorites':'♡ Favorites';render()});
 $('close').addEventListener('click',()=>$('detail').close());$('detail').addEventListener('click',e=>{if(e.target===$('detail'))$('detail').close()});render();
